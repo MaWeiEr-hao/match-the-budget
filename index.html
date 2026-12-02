@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match the Budget</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a ledger page. Descriptions are rows with an empty slot; budget names sit in a tray pinned to the bottom and are dragged up onto a row. Light theme only, by choice. */
+:root{
+  color-scheme:light;
+  --paper:#ffffff;
+  --card:#f3f5fb;
+  --ink:#10143a;
+  --muted:#5b6080;
+  --line:#c5cbe3;
+  --navy:#000066;
+  --accent:#e3321f;
+  --ok:#0f7a3d;
+  --ok-bg:#e3f4ea;
+  --font-display:"Bricolage Grotesque","Arial Narrow",Arial,sans-serif;
+  --font-body:"IBM Plex Sans","Segoe UI",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.35}
+main{max-width:760px;margin:0 auto;padding:18px 16px 0;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-direction:column;gap:6px}
+h1{font-family:var(--font-display);font-weight:800;font-size:clamp(28px,7vw,40px);line-height:1.05;margin:0;color:var(--navy);text-wrap:balance}
+.how{margin:0;color:var(--muted);max-width:60ch}
+.status{display:flex;gap:10px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px}
+.stat b{font-family:var(--font-display);font-size:16px;color:var(--navy)}
+.rows{display:grid;grid-template-columns:1fr;gap:8px;list-style:none;margin:0;padding:0}
+@media (min-width:700px){.rows{grid-template-columns:1fr 1fr}}
+.row{width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+.row:focus-visible,.chip:focus-visible,.again:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.slot{align-self:flex-start;font-family:var(--font-display);font-weight:600;font-size:14px;border:1.5px dashed var(--line);border-radius:8px;padding:3px 10px;color:var(--muted);background:var(--paper)}
+.row.over{border-color:var(--navy);background:#e4e8f8}
+.row.over .slot{border-color:var(--navy);color:var(--navy)}
+.row.done{background:var(--ok-bg);border-color:var(--ok);cursor:default}
+.row.done .slot{border-style:solid;border-color:var(--ok);background:var(--ok);color:#fff}
+.row.wrong{border-color:var(--accent);animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.tray{position:sticky;bottom:0;margin:0 -16px;padding:10px 16px 14px;background:var(--paper);border-top:2px solid var(--navy);display:flex;flex-direction:column;gap:8px}
+.tray p{margin:0;font-size:14px;font-weight:600;color:var(--muted)}
+.tray.nudge p{color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-family:var(--font-display);font-weight:600;font-size:14px;color:var(--navy);background:var(--paper);border:2px solid var(--navy);border-radius:10px;padding:7px 10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.chip[aria-pressed="true"]{background:var(--navy);color:#fff}
+.chip.lifted{opacity:.35}
+.ghost{position:fixed;left:0;top:0;z-index:10;pointer-events:none;background:var(--navy);color:#fff;box-shadow:0 8px 20px rgba(0,0,60,.3);cursor:grabbing}
+.result{background:var(--ok-bg);border:2px solid var(--ok);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.result[hidden]{display:none}
+.result h2{font-family:var(--font-display);font-weight:800;font-size:26px;margin:0;color:var(--ok)}
+.result p{margin:0}
+.result ul{margin:0;padding-left:20px}
+.again{align-self:flex-start;font:inherit;font-weight:600;color:#fff;background:var(--navy);border:0;border-radius:10px;padding:10px 16px;cursor:pointer}
+@media (prefers-reduced-motion: reduce){.row.wrong{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Match the Budget</h1>
+    <p class="how">Drag each budget from the bottom onto its description. You can also tap a budget, then tap the description.</p>
+    <div class="status" aria-live="polite">
+      <span class="stat"><b id="matched">0</b> of 7 matched</span>
+      <span class="stat">Misses <b id="misses">0</b></span>
+    </div>
+  </header>
+
+  <section class="result" id="result" hidden aria-live="polite">
+    <h2 id="result-title">All seven matched</h2>
+    <p id="result-line"></p>
+    <div id="result-detail"></div>
+    <button class="again" id="again" type="button">Play again</button>
+  </section>
+
+  <ul class="rows" id="rows"></ul>
+
+  <div class="tray" id="tray">
+    <p id="tray-hint">Budgets: drag one up</p>
+    <div class="chips" id="chips"></div>
+  </div>
+</main>
+
+<script>
+const PAIRS = [
+  {id:"sales", b:"Sales budget", d:"Sets the expected level of activity (sales) for the budget period."},
+  {id:"prod",  b:"Production budget", d:"Describes how many units to produce to meet sales and inventory requirements."},
+  {id:"purch", b:"Purchases budget", d:"Sets the required purchases of inventory or raw materials."},
+  {id:"capex", b:"Capital expenditure budget", d:"Shows expenditures relating to long-term investments."},
+  {id:"cash",  b:"Cash budget", d:"States the future cash receipts and cash payments."},
+  {id:"is",    b:"Budgeted income statement", d:"Shows the expected profit and loss figures at the end of the period."},
+  {id:"bs",    b:"Budgeted balance sheet", d:"Shows the expected financial position at the end of the period."}
+];
+const $ = id => document.getElementById(id);
+const IDLE = "Budgets: drag one up";
+let selected, done, missBy, drag = null;
+
+function shuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function totalMisses(){ return Object.values(missBy).reduce((x,y)=>x+y,0); }
+function hint(text, nudge){ $("tray-hint").textContent = text; $("tray").classList.toggle("nudge", !!nudge); }
+function setSelected(id){
+  selected = id;
+  document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed", String(c.dataset.id===selected)));
+}
+function pick(id){
+  setSelected(selected===id ? null : id);
+  hint(selected ? "Now tap its description" : IDLE);
+}
+function place(row, id){
+  if(!row || row.classList.contains("done")) return;
+  if(!id){ hint("Pick or drag a budget first", true); return; }
+  if(row.dataset.id===id){
+    const p = PAIRS.find(x=>x.id===id);
+    row.classList.add("done"); row.disabled = true;
+    row.querySelector(".slot").textContent = p.b;
+    document.querySelector('.chip[data-id="'+id+'"]').remove();
+    done++; setSelected(null);
+    $("matched").textContent = done;
+    hint(done<PAIRS.length ? IDLE : "Finished");
+    if(done===PAIRS.length) finish();
+  } else {
+    missBy[id] = (missBy[id]||0)+1;
+    $("misses").textContent = totalMisses();
+    row.classList.remove("wrong"); void row.offsetWidth; row.classList.add("wrong");
+    setSelected(null);
+    hint("Not that one. Try again", true);
+  }
+}
+function finish(){
+  const m = totalMisses();
+  $("result-title").textContent = m===0 ? "Perfect: seven for seven" : "All seven matched";
+  $("result-line").textContent = (m===0 ? "No misses." : m + (m===1?" miss.":" misses.")) + " Hold up your phone so the class can see.";
+  const hard = PAIRS.filter(p=>missBy[p.id]);
+  $("result-detail").innerHTML = hard.length
+    ? "<p>The ones that tripped you up:</p><ul>" + hard.map(p=>"<li><strong>"+p.b+"</strong>: "+p.d+"</li>").join("") + "</ul>"
+    : "";
+  $("result").hidden = false;
+  $("result").scrollIntoView({block:"start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+}
+
+/* Dragging with pointer events, so it works with a finger as well as a mouse. */
+function rowAt(x,y){ const el = document.elementFromPoint(x,y); return el ? el.closest(".row:not(.done)") : null; }
+function clearOver(){ document.querySelectorAll(".row.over").forEach(r=>r.classList.remove("over")); }
+function moveGhost(){ drag.ghost.style.transform = "translate("+(drag.x-drag.w/2)+"px,"+(drag.y-drag.h-14)+"px)"; }
+function autoScroll(){
+  if(!drag || !drag.ghost) return;
+  const trayTop = $("tray").getBoundingClientRect().top;
+  if(drag.y < 70) window.scrollBy(0,-9);
+  else if(drag.y > trayTop-70 && drag.y < trayTop) window.scrollBy(0,9);
+  clearOver(); const r = rowAt(drag.x, drag.y-drag.h/2-14); if(r) r.classList.add("over");
+  drag.raf = requestAnimationFrame(autoScroll);
+}
+function onDown(e){
+  const chip = e.currentTarget;
+  if(e.button!==undefined && e.button!==0) return;
+  drag = {chip, id:chip.dataset.id, sx:e.clientX, sy:e.clientY, x:e.clientX, y:e.clientY, ghost:null, pid:e.pointerId};
+  try{ chip.setPointerCapture(e.pointerId); }catch(_){}
+}
+function onMove(e){
+  if(!drag || e.pointerId!==drag.pid) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if(!drag.ghost){
+    if(Math.hypot(drag.x-drag.sx, drag.y-drag.sy) < 8) return;
+    const r = drag.chip.getBoundingClientRect();
+    const g = drag.chip.cloneNode(true);
+    g.classList.add("ghost"); g.removeAttribute("aria-pressed"); g.style.width = r.width+"px";
+    document.body.append(g);
+    drag.ghost = g; drag.w = r.width; drag.h = r.height;
+    drag.chip.classList.add("lifted");
+    setSelected(null); hint("Drop it on the matching description");
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+  moveGhost();
+  e.preventDefault();
+}
+function onUp(e){
+  if(!drag || e.pointerId!==drag.pid) return;
+  const d = drag; drag = null;
+  if(d.ghost){
+    cancelAnimationFrame(d.raf);
+    const row = rowAt(d.x, d.y-d.h/2-14);
+    d.ghost.remove(); d.chip.classList.remove("lifted"); clearOver();
+    if(row) place(row, d.id); else hint(IDLE);
+    d.chip.dataset.dragged = "1"; setTimeout(()=>{ delete d.chip.dataset.dragged; }, 0);
+  }
+}
+function onCancel(e){
+  if(!drag) return;
+  cancelAnimationFrame(drag.raf);
+  if(drag.ghost) drag.ghost.remove();
+  drag.chip.classList.remove("lifted"); clearOver(); drag = null; hint(IDLE);
+}
+
+function reset(){
+  selected = null; done = 0; missBy = {};
+  $("matched").textContent = "0"; $("misses").textContent = "0";
+  $("result").hidden = true;
+  hint(IDLE);
+  $("rows").innerHTML = "";
+  shuffle(PAIRS).forEach(p=>{
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "row"; btn.dataset.id = p.id;
+    const text = document.createElement("span"); text.textContent = p.d;
+    const slot = document.createElement("span"); slot.className = "slot"; slot.textContent = "Drop budget here";
+    btn.append(text, slot);
+    btn.addEventListener("click", ()=>place(btn, selected));
+    li.append(btn); $("rows").append(li);
+  });
+  $("chips").innerHTML = "";
+  shuffle(PAIRS).forEach(p=>{
+    const c = document.createElement("button");
+    c.type = "button"; c.className = "chip"; c.dataset.id = p.id; c.textContent = p.b;
+    c.setAttribute("aria-pressed","false");
+    c.addEventListener("pointerdown", onDown);
+    c.addEventListener("pointermove", onMove);
+    c.addEventListener("pointerup", onUp);
+    c.addEventListener("pointercancel", onCancel);
+    c.addEventListener("click", ()=>{ if(!c.dataset.dragged) pick(p.id); });
+    $("chips").append(c);
+  });
+}
+$("again").addEventListener("click", reset);
+reset();
+</script>
+</body>
+</html>
